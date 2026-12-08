@@ -11,20 +11,36 @@ dump() { adb shell uiautomator dump "/sdcard/$1.xml" >/dev/null 2>&1; adb pull "
 tap() { adb shell input tap "$1" "$2"; sleep 1; }
 type_text() { adb shell input text "$1"; sleep 1; }
 
-center_exact() {
+# wait until the WebView content shows up in the accessibility tree
+wait_for_text() {  # name, needle
+  for i in $(seq 1 20); do
+    dump "$1"
+    if grep -q -- "$2" "artifacts/$1.xml" 2>/dev/null; then echo "found '$2' after $i dumps"; return 0; fi
+    sleep 3
+  done
+  echo "TIMEOUT waiting for '$2'"; return 1
+}
+
+center_of() {  # dumpfile, substring -> center of the shortest matching visible node
   python3 - "$1" "$2" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
-f, want = sys.argv[1], sys.argv[2]
+f, sub = sys.argv[1], sys.argv[2]
 try: root = ET.parse(f).getroot()
 except Exception: sys.exit(1)
+cands = []
 for n in root.iter('node'):
-    if (n.get('text') or '').strip() == want and n.get('bounds'):
+    t = (n.get('text') or '').strip()
+    if sub in t and n.get('bounds'):
         x1,y1,x2,y2 = map(int, re.findall(r'-?\d+', n.get('bounds')))
         if x2 > x1 and y2 > y1:
-            print((x1+x2)//2, (y1+y2)//2); break
+            cands.append((len(t), (x1+x2)//2, (y1+y2)//2, t))
+if cands:
+    cands.sort()
+    print(cands[0][1], cands[0][2])
 PY
 }
-first_empty_input() {
+
+first_empty_input() {  # dumpfile
   python3 - "$1" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 try: root = ET.parse(sys.argv[1]).getroot()
@@ -42,37 +58,37 @@ adb shell wm size > artifacts/screen.txt 2>&1
 adb shell wm density >> artifacts/screen.txt 2>&1
 adb shell wm density 300
 adb install -r "$APK"; echo "install exit=$?"
-adb shell am start -n "$PKG/.MainActivity"; sleep 10
-snap 01-launch; dump 01-launch
+adb shell am start -n "$PKG/.MainActivity"
+snap 00-first-frame
+wait_for_text 01-launch 'اختصارات سريعة'
+snap 01-launch
 
-read TX TY <<< "$(center_exact artifacts/01-launch.xml 'إضافة موبايل')"
-echo "tile center: ${TX:-none} ${TY:-none}"
-tap "${TX:?}" "${TY:?}"
+read TX TY <<< "$(center_of artifacts/01-launch.xml 'إضافة موبايل')"
+echo "tile: ${TX:-none} ${TY:-none}"
+if [ -n "$TX" ]; then tap "$TX" "$TY"; else echo "NO TILE"; fi
 sleep 3
-snap 02-form; dump 02-form
-echo "--- form fields ---"; grep -o 'text="[^"]*"' artifacts/02-form.xml | head -25
+wait_for_text 02-form 'حفظ'
+snap 02-form
 
-n=0
 for val in Nokia3310 64GB 1000 123456789; do
-  n=$((n+1))
   line=""
-  for attempt in 1 2 3 4 5; do
+  for attempt in 1 2 3 4 5 6; do
     line=$(first_empty_input artifacts/02-form.xml)
     [ -n "$line" ] && break
-    adb shell input swipe 540 1700 540 1000 400; sleep 2
-    dump 02-form
+    adb shell input swipe 540 1700 540 1000 400; sleep 2; dump 02-form
   done
-  if [ -z "$line" ]; then echo "no empty input for $val"; break; fi
+  [ -z "$line" ] && { echo "no empty input left for $val"; break; }
   set -- $line
+  echo "typing $val at $1,$2"
   tap "$1" "$2"; type_text "$val"
   sleep 1; dump 02-form
 done
-snap 03-filled; dump 03-filled
+snap 03-filled
 
-read BX BY <<< "$(center_exact artifacts/03-filled.xml 'حفظ')"
+read BX BY <<< "$(center_of artifacts/02-form.xml 'حفظ')"
 if [ -z "$BX" ]; then
-  adb shell input swipe 540 1700 540 900 400; sleep 2; dump 03-filled
-  read BX BY <<< "$(center_exact artifacts/03-filled.xml 'حفظ')"
+  adb shell input swipe 540 1700 540 900 400; sleep 2; dump 02-form
+  read BX BY <<< "$(center_of artifacts/02-form.xml 'حفظ')"
 fi
 echo "save button: ${BX:-none} ${BY:-none}"
 if [ -n "$BX" ]; then tap "$BX" "$BY"; else adb shell input keyevent 66; fi
@@ -80,12 +96,16 @@ sleep 4
 snap 04-saved; dump 04-saved
 
 adb shell am force-stop "$PKG"; sleep 2
-adb shell am start -n "$PKG/.MainActivity"; sleep 10
-snap 05-restart; dump 05-restart
-read VX VY <<< "$(center_exact artifacts/05-restart.xml '▣ المخزون')"
-tap "${VX:-750}" "${VY:-2050}"
-sleep 2
+adb shell am start -n "$PKG/.MainActivity"
+wait_for_text 05-restart 'اختصارات سريعة'
+snap 05-restart
+echo "--- does the record survive? ---"
+if grep -q 'Nokia3310' artifacts/05-restart.xml; then echo "PERSISTENCE OK: record present after restart"; else echo "PERSISTENCE: not visible on the home screen"; fi
+
+read VX VY <<< "$(center_of artifacts/05-restart.xml 'المخزون')"
+if [ -n "$VX" ]; then tap "$VX" "$VY"; sleep 2; fi
 snap 06-inventory; dump 06-inventory
+if grep -q 'Nokia3310' artifacts/06-inventory.xml; then echo "PERSISTENCE OK in inventory"; fi
 
 adb shell run-as "$PKG" ls -R "app_webview/Default/Local Storage" > artifacts/localstorage-files.txt 2>&1
 adb logcat -d > artifacts/logcat.txt || true
