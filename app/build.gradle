@@ -6,6 +6,8 @@ def ksPath = System.getenv('KEYSTORE_PATH')
 def ksPass = System.getenv('KEYSTORE_PASSWORD')
 def ksAlias = System.getenv('KEY_ALIAS') ?: 'abdo'
 def ksKeyPass = System.getenv('KEY_PASSWORD') ?: ksPass
+def appVCode = (System.getenv('APP_VERSION_CODE') ?: '2').toInteger()
+def appVName = System.getenv('APP_VERSION_NAME') ?: '1.1.0'
 
 android {
     namespace 'com.abdo.mobilemanager'
@@ -15,8 +17,8 @@ android {
         applicationId 'com.abdo.mobilemanager'
         minSdk 23
         targetSdk 35
-        versionCode (project.findProperty('appVersionCode') ?: '2').toInteger()
-        versionName (project.findProperty('appVersionName') ?: '1.1.0')
+        versionCode appVCode
+        versionName appVName
     }
 
     signingConfigs {

@@ -42,7 +42,7 @@ jobs:
         run: |
           gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk /tmp/app-v110.apk
-          gradle --no-daemon assembleRelease -PappVersionCode=3 -PappVersionName=1.1.1
+          APP_VERSION_CODE=3 APP_VERSION_NAME=1.1.1 gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk /tmp/app-v111.apk
           keytool -printcert -jarfile /tmp/app-v110.apk | grep -E "Owner|SHA256"
 
