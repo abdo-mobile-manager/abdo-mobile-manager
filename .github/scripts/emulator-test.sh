@@ -84,13 +84,16 @@ for val in Nokia3310 64GB 1000 123456789; do
 done
 snap 03-filled
 
-read BX BY <<< "$(center_of artifacts/02-form.xml 'حفظ')"
-if [ -z "$BX" ]; then
-  adb shell input swipe 540 1700 540 900 400; sleep 2; dump 02-form
-  read BX BY <<< "$(center_of artifacts/02-form.xml 'حفظ')"
+# submit: enter from the focused field submits the form; fall back to the button
+adb shell input keyevent 66
+sleep 3
+dump 04-submit
+if grep -q 'حفظ' artifacts/04-submit.xml; then
+  adb shell input swipe 540 1700 540 900 400; sleep 2; dump 04-submit
+  read BX BY <<< "$(center_of artifacts/04-submit.xml 'حفظ')"
+  echo "save button: ${BX:-none} ${BY:-none}"
+  [ -n "$BX" ] && tap "$BX" "$BY"
 fi
-echo "save button: ${BX:-none} ${BY:-none}"
-if [ -n "$BX" ]; then tap "$BX" "$BY"; else adb shell input keyevent 66; fi
 sleep 4
 snap 04-saved; dump 04-saved
 
