@@ -1,4 +1,4 @@
-name: Emulator smoke test
+name: Emulator install + upgrade test
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -30,8 +30,21 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Restore the app signing key
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/abdo-release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/abdo-release.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+
+      - name: Build 1.1.0 and 1.1.1 with the same key
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk /tmp/app-v110.apk
+          gradle --no-daemon assembleRelease -PappVersionCode=3 -PappVersionName=1.1.1
+          cp app/build/outputs/apk/release/app-release.apk /tmp/app-v111.apk
+          keytool -printcert -jarfile /tmp/app-v110.apk | grep -E "Owner|SHA256"
 
       - name: Enable KVM
         run: |
@@ -39,7 +52,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run app on emulator
+      - name: Run install and upgrade checks
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -48,9 +61,9 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/emulator-test.sh
+          script: bash .github/scripts/upgrade-test.sh
 
-      - name: Upload screenshots and logs
+      - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:

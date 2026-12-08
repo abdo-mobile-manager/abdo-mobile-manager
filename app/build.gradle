@@ -1,5 +1,12 @@
 plugins { id 'com.android.application' }
 
+// Signed with the app's own long-lived key when CI provides it (repo secrets).
+// Without those env vars the module still configures; only signing is skipped.
+def ksPath = System.getenv('KEYSTORE_PATH')
+def ksPass = System.getenv('KEYSTORE_PASSWORD')
+def ksAlias = System.getenv('KEY_ALIAS') ?: 'abdo'
+def ksKeyPass = System.getenv('KEY_PASSWORD') ?: ksPass
+
 android {
     namespace 'com.abdo.mobilemanager'
     compileSdk 35
@@ -8,8 +15,30 @@ android {
         applicationId 'com.abdo.mobilemanager'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode (project.findProperty('appVersionCode') ?: '2').toInteger()
+        versionName (project.findProperty('appVersionName') ?: '1.1.0')
+    }
+
+    signingConfigs {
+        release {
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (ksPath) signingConfig signingConfigs.release
+        }
+        release {
+            if (ksPath) signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
     }
 
     compileOptions {
