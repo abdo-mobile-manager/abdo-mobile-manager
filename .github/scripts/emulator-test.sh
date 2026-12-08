@@ -56,7 +56,6 @@ PY
 adb logcat -c || true
 adb shell wm size > artifacts/screen.txt 2>&1
 adb shell wm density >> artifacts/screen.txt 2>&1
-adb shell wm density 300
 adb install -r "$APK"; echo "install exit=$?"
 adb shell am start -n "$PKG/.MainActivity"
 snap 00-first-frame
